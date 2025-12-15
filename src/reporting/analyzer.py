@@ -18,8 +18,13 @@ def compare_results(baseline: Dict[str, ExecutionMetrics], candidate: Dict[str, 
         base_metric = baseline.get(name)
         cand_metric = candidate.get(name)
         
-        if not base_metric or not cand_metric:
-            report_lines.append(f"| {name} | ⚠️ Missing Data | - | - | - |")
+        if not cand_metric:
+            report_lines.append(f"| {name} | ⚠️ Missing Result | - | - | - |")
+            continue
+
+        if not base_metric:
+            # New benchmark case
+            report_lines.append(f"| {name} | 🆕 New | - | {cand_metric.duration_seconds:.4f}s | - |")
             continue
             
         if not cand_metric.success:

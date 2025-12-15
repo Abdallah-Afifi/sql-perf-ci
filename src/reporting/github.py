@@ -20,7 +20,7 @@ class GitHubClient:
             "exp": now + (10 * 60), # 10 minutes
             "iss": settings.GITHUB_APP_ID
         }
-        return jwt.encode(payload, settings.GITHUB_PRIVATE_KEY, algorithm="RS256")
+        return jwt.encode(payload, settings.github_private_key_bytes, algorithm="RS256")
 
     def get_access_token(self) -> str:
         if self.token:
