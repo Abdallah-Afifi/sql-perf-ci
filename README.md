@@ -1,47 +1,72 @@
 # SQL Performance CI
 
-**CI for Data Performance.**
-Automatically detect performance regressions in your SQL queries and data pipelines at pull request time.
+Catch slow SQL before it merges. SQL Performance CI is a GitHub App that runs the SQL queries in a pull request against the same queries on `main`, using DuckDB, and fails the PR's check when a query gets slower than the threshold you set.
 
-## What is this?
-SQL Performance CI is a GitHub-integrated tool that runs your SQL changes against a local DuckDB instance, compares execution time and resource usage against the main branch, and blocks the PR if regressions exceed your defined thresholds.
-
-## Features (MVP)
-- **DuckDB Backend:** Fast, in-process analytical SQL execution.
-- **Automated Benchmarking:** Runs queries on both the PR branch and the main branch.
-- **Regression Detection:** Fails CI if execution time increases by >10% (configurable).
-- **GitHub Integration:** Posts detailed performance reports directly to your PR.
+![status](https://img.shields.io/badge/status-MVP-orange)
 
 ## How it works
-1. You add a `perf-ci.yaml` configuration file to your repo.
-2. You install the GitHub App.
-3. On every PR, the system:
-   - Clones your repo.
-   - Runs benchmarks on the `main` branch (Baseline).
-   - Runs benchmarks on the `PR` branch (Candidate).
-   - Compares the results.
-   - Reports back to GitHub.
 
-## Configuration (`perf-ci.yaml`)
+```
+GitHub webhook ──▶ API (FastAPI) ──▶ Redis ──▶ worker (Celery) ──▶ GitHub Checks API + PR comment
+```
+
+1. A `pull_request` event reaches the API, which verifies the webhook signature and queues a job.
+2. The worker clones the repository, checks out `main`, loads the tables named in `perf-ci.yaml` into an in-memory DuckDB, and times each query.
+3. It does the same on the PR's head commit.
+4. It compares the two, posts a report on the PR, and sets the check to failed if any query regressed past its threshold.
+
+Example report, from [a demo pull request](https://github.com/Abdallah-Afifi/sql-perf-ci-demo/pull/6) that added a slow join:
+
+| Benchmark | Status | Time (Base) | Time (PR) | Delta |
+|---|---|---|---|---|
+| count_users_benchmark | ✅ | 0.0003s | 0.0002s | -36.77% |
+| orders_report_benchmark | ❌ | 0.0002s | 0.0032s | +1305.62% |
+
+## Configuration
+
+Add `perf-ci.yaml` to the repository being tested:
+
 ```yaml
 version: 1
 benchmarks:
   - name: "monthly_revenue"
-    query: "queries/revenue.sql"
+    query: "queries/revenue.sql"      # path to a .sql file in the repo
     tables:
-      orders: "data/orders.parquet"
+      orders: "data/orders.parquet"   # CSV or Parquet
     thresholds:
-      max_time_increase: 10%
+      max_time_increase: 10%          # default 10%
 ```
 
-## Development
-### Prerequisites
-- Python 3.10+
-- Docker (optional, for full worker isolation)
-- Redis (for the job queue)
+## Running it
 
-### Setup
+You need a GitHub App with pull request and checks permissions, and its webhook pointed at `/webhook` on this service.
+
 ```bash
-pip install -r requirements.txt
-uvicorn src.api.main:app --reload
+cp .env.example .env    # fill in the App ID, base64 private key and webhook secret
+docker compose up --build
 ```
+
+This starts the API on port 8000, a Celery worker and Redis.
+
+## Tests
+
+```bash
+pip install -r requirements.txt pytest
+pytest -q
+```
+
+## Project layout
+
+- `src/api` — webhook endpoint and signature check
+- `src/worker` — the benchmark job: clone, checkout, run, compare, report
+- `src/engine` — the benchmark driver interface and the DuckDB driver
+- `src/reporting` — comparison, Markdown report, GitHub Checks and comments
+- `ARCHITECTURE.md` — design and decisions
+
+## Limitations
+
+This is an MVP.
+
+- Each query is timed once per branch, so very fast queries are noisy. Repeated runs with a median are the next step.
+- Only execution time is compared. Memory tracking is not implemented yet.
+- DuckDB is the only engine. The driver interface in `src/engine/base.py` is where others would plug in.

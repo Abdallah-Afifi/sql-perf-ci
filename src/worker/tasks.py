@@ -51,9 +51,7 @@ def run_benchmarks_for_commit(work_dir: str, commit_sha: str, git_manager: GitMa
         # 2. Run Queries
         for bench in config.benchmarks:
             logger.info(f"Running benchmark: {bench.name}")
-            metrics = driver.run_query(bench.query) # Query is a file path?
-            
-            # If query is a file path, read it
+            # bench.query is a path to a .sql file in the repo
             query_path = os.path.join(work_dir, bench.query)
             if os.path.exists(query_path):
                 with open(query_path, 'r') as f:
